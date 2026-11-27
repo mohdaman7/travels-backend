@@ -1,0 +1,358 @@
+import express from 'express';
+import { protect } from '../middleware/auth.js';
+import Booking from '../models/Booking.js';
+import { generateBookingRef } from '../utils/generateRef.js';
+
+const router = express.Router();
+router.use(protect);
+
+const STAGE_TO_STATUS = {
+  enquiry: 'Inquiry',
+  supplier_comparison: 'Inquiry',
+  quotation: 'Quotation Sent',
+  confirmation: 'Confirmed',
+  invoiced: 'Confirmed',
+  travel_document: 'Document Issued',
+  completed: 'Completed',
+};
+
+// GET /api/bookings
+router.get('/', async (req, res) => {
+  const {
+    customerId,
+    supplierId,
+    status,
+    stage,
+    service,
+    dateFrom,
+    dateTo,
+    page = 1,
+    limit = 50,
+  } = req.query;
+
+  const query = {};
+  if (customerId) query.customerId = customerId;
+  if (supplierId) query.supplierId = supplierId;
+  if (status) query.status = status;
+  if (stage) query.stage = stage;
+  if (service) query.service = service;
+
+  if (dateFrom || dateTo) {
+    query.bookingDate = {};
+    if (dateFrom) query.bookingDate.$gte = new Date(dateFrom);
+    if (dateTo) query.bookingDate.$lte = new Date(dateTo);
+  }
+
+  const pageNum = Math.max(1, Number(page) || 1);
+  const limitNum = Math.max(1, Number(limit) || 50);
+
+  const [count, bookings] = await Promise.all([
+    Booking.countDocuments(query),
+    Booking.find(query)
+      .populate('customerId', 'name phone city')
+      .populate('supplierId', 'name category')
+      .sort({ bookingDate: -1 })
+      .skip((pageNum - 1) * limitNum)
+      .limit(limitNum),
+  ]);
+
+  res.json({
+    success: true,
+    count,
+    page: pageNum,
+    limit: limitNum,
+    data: bookings,
+  });
+});
+
+// POST /api/bookings
+router.post('/', async (req, res) => {
+  const { customerId, service } = req.body;
+  if (!customerId || !service) {
+    return res.status(400).json({
+      success: false,
+      message: 'customerId and service are required',
+    });
+  }
+
+  const reference = await generateBookingRef();
+  const {
+    supplierId,
+    stage,
+    status,
+    bookingDate,
+    travelDate,
+    origin,
+    destination,
+    description,
+    supplierReference,
+    cost,
+    price,
+    notes,
+    travelDocumentStatus,
+    passengers,
+  } = req.body;
+
+  const booking = await Booking.create({
+    reference,
+    customerId,
+    supplierId,
+    service,
+    stage,
+    status,
+    bookingDate,
+    travelDate,
+    origin,
+    destination,
+    description,
+    supplierReference,
+    cost,
+    price,
+    notes,
+    travelDocumentStatus,
+    passengers,
+    activityLog: [
+      {
+        action: 'Booking created',
+        agent: req.user?.name || 'System',
+        date: new Date(),
+      },
+    ],
+  });
+
+  res.status(201).json({ success: true, data: booking });
+});
+
+// GET /api/bookings/:id
+router.get('/:id', async (req, res) => {
+  const booking = await Booking.findById(req.params.id)
+    .populate('customerId')
+    .populate('supplierId');
+
+  if (!booking) {
+    return res
+      .status(404)
+      .json({ success: false, message: 'Booking not found' });
+  }
+
+  res.json({ success: true, data: booking });
+});
+
+// PUT /api/bookings/:id
+router.put('/:id', async (req, res) => {
+  const booking = await Booking.findById(req.params.id);
+  if (!booking) {
+    return res
+      .status(404)
+      .json({ success: false, message: 'Booking not found' });
+  }
+
+  const allowed = [
+    'customerId',
+    'supplierId',
+    'service',
+    'bookingDate',
+    'travelDate',
+    'origin',
+    'destination',
+    'description',
+    'supplierReference',
+    'cost',
+    'price',
+    'received',
+    'notes',
+    'travelDocumentStatus',
+    'passengers',
+  ];
+
+  const prevDocStatus = booking.travelDocumentStatus;
+  for (const field of allowed) {
+    if (req.body[field] !== undefined) {
+      booking[field] = req.body[field];
+    }
+  }
+
+  if (
+    req.body.travelDocumentStatus &&
+    req.body.travelDocumentStatus !== prevDocStatus
+  ) {
+    booking.activityLog.push({
+      action: `Travel document status updated to ${req.body.travelDocumentStatus}`,
+      agent: req.user?.name || 'System',
+      date: new Date(),
+    });
+  }
+
+  await booking.save();
+  res.json({ success: true, data: booking });
+});
+
+// PATCH /api/bookings/:id/stage
+router.patch('/:id/stage', async (req, res) => {
+  const { stage, note } = req.body;
+  if (!stage || !STAGE_TO_STATUS[stage]) {
+    return res.status(400).json({
+      success: false,
+      message: `Invalid stage. Allowed: ${Object.keys(STAGE_TO_STATUS).join(', ')}`,
+    });
+  }
+
+  const booking = await Booking.findById(req.params.id);
+  if (!booking) {
+    return res
+      .status(404)
+      .json({ success: false, message: 'Booking not found' });
+  }
+
+  booking.stage = stage;
+  booking.status = STAGE_TO_STATUS[stage];
+  booking.activityLog.push({
+    action: `Stage advanced to ${stage}`,
+    note,
+    agent: req.user?.name || 'System',
+    date: new Date(),
+  });
+
+  await booking.save();
+  res.json({ success: true, data: booking });
+});
+
+// POST /api/bookings/:id/supplier-option
+router.post('/:id/supplier-option', async (req, res) => {
+  const {
+    supplierId,
+    supplierName,
+    price,
+    baggage,
+    hotelCategory,
+    cancellationConditions,
+    validity,
+    serviceDetails,
+  } = req.body;
+
+  if (price === undefined || Number(price) <= 0) {
+    return res.status(400).json({
+      success: false,
+      message: 'price is required and must be greater than 0',
+    });
+  }
+
+  const booking = await Booking.findById(req.params.id);
+  if (!booking) {
+    return res
+      .status(404)
+      .json({ success: false, message: 'Booking not found' });
+  }
+
+  booking.supplierOptions.push({
+    supplierId,
+    supplierName,
+    price: Number(price),
+    baggage,
+    hotelCategory,
+    cancellationConditions,
+    validity,
+    serviceDetails,
+    selected: false,
+  });
+
+  booking.activityLog.push({
+    action: `Supplier option added: ${supplierName || supplierId || 'Supplier'}`,
+    agent: req.user?.name || 'System',
+    date: new Date(),
+  });
+
+  await booking.save();
+  res.json({ success: true, data: booking });
+});
+
+// PATCH /api/bookings/:id/select-supplier
+router.patch('/:id/select-supplier', async (req, res) => {
+  const { optionId } = req.body;
+  if (!optionId) {
+    return res
+      .status(400)
+      .json({ success: false, message: 'optionId is required' });
+  }
+  const booking = await Booking.findById(req.params.id);
+  if (!booking) {
+    return res
+      .status(404)
+      .json({ success: false, message: 'Booking not found' });
+  }
+
+  const targetOption = booking.supplierOptions.id(optionId);
+  if (!targetOption) {
+    return res
+      .status(404)
+      .json({ success: false, message: 'Supplier option not found' });
+  }
+
+  for (const opt of booking.supplierOptions) {
+    opt.selected = opt._id.toString() === optionId;
+  }
+
+  booking.cost = targetOption.price;
+  if (targetOption.supplierId) {
+    booking.supplierId = targetOption.supplierId;
+  }
+
+  booking.activityLog.push({
+    action: `Supplier selected: ${targetOption.supplierName || 'Supplier'} at ₹${targetOption.price}`,
+    agent: req.user?.name || 'System',
+    date: new Date(),
+  });
+
+  await booking.save();
+  res.json({ success: true, data: booking });
+});
+
+// DELETE /api/bookings/:id (soft delete -> Cancelled)
+router.delete('/:id', async (req, res) => {
+  const booking = await Booking.findById(req.params.id);
+  if (!booking) {
+    return res
+      .status(404)
+      .json({ success: false, message: 'Booking not found' });
+  }
+
+  booking.status = 'Cancelled';
+  booking.activityLog.push({
+    action: 'Booking cancelled',
+    agent: req.user?.name || 'System',
+    date: new Date(),
+  });
+
+  await booking.save();
+  res.json({ success: true, data: booking });
+});
+
+// POST /api/bookings/:id/passenger
+router.post('/:id/passenger', async (req, res) => {
+  const { name, type, phone, passportNumber, seatPreference } = req.body;
+  if (!name) {
+    return res
+      .status(400)
+      .json({ success: false, message: 'Passenger name is required' });
+  }
+
+  const booking = await Booking.findById(req.params.id);
+  if (!booking) {
+    return res
+      .status(404)
+      .json({ success: false, message: 'Booking not found' });
+  }
+
+  booking.passengers.push({
+    name,
+    type,
+    phone,
+    passportNumber,
+    seatPreference,
+  });
+
+  await booking.save();
+  res.json({ success: true, data: booking });
+});
+
+export default router;
