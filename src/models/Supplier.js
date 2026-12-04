@@ -3,23 +3,27 @@ import mongoose from 'mongoose';
 const supplierSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true },
-    category: { type: String, required: true, trim: true },
+    category: { type: String, trim: true, default: '' },
     contact: { type: String, trim: true },
     phone: { type: String, required: true, trim: true },
     email: {
       type: String,
-      required: true,
       lowercase: true,
       trim: true,
       unique: true,
       sparse: true,
+      set: (v) => (v && v.trim() ? v.trim().toLowerCase() : undefined),
+      validate: {
+        validator: (v) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),
+        message: 'Invalid email format',
+      },
     },
     city: { type: String, trim: true },
     active: { type: Boolean, default: true },
     serviceCategories: [
       {
         type: String,
-        enum: ['Air', 'Bus', 'Train', 'Hotel', 'Holiday Package', 'Tour Package'],
+        trim: true,
       },
     ],
   },

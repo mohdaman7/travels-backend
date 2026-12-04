@@ -57,7 +57,9 @@ router.get('/', async (req, res) => {
 
   for (const inv of invoices) {
     if (
-      (inv.status === 'Issued' || inv.status === 'Partially Paid') &&
+      (inv.status === 'Issued' ||
+        inv.status === 'Partially Paid' ||
+        inv.status === 'Due') &&
       inv.dueDate &&
       new Date(inv.dueDate) < now
     ) {
@@ -87,19 +89,24 @@ router.get('/', async (req, res) => {
 // POST /api/invoices
 router.post('/', async (req, res) => {
   const { customerId, bookingId, amount, dueDate } = req.body;
-  if (!customerId || !bookingId || amount === undefined || !dueDate) {
+  if (!customerId || amount === undefined || !dueDate) {
     return res.status(400).json({
       success: false,
-      message: 'customerId, bookingId, amount and dueDate are required',
+      message: 'customerId, amount and dueDate are required',
     });
   }
 
   const reference = await generateInvoiceRef();
-  const { date, service, description, items, notes } = req.body;
+  const { date, service, description, items, notes, status } = req.body;
+  const cleanBookingId = bookingId || undefined;
+  const initialStatus = ['Draft', 'Issued', 'Due'].includes(status)
+    ? status
+    : 'Issued';
+
   const invoice = await Invoice.create({
     reference,
     customerId,
-    bookingId,
+    bookingId: cleanBookingId,
     date,
     dueDate,
     service,
@@ -108,21 +115,23 @@ router.post('/', async (req, res) => {
     amount,
     notes,
     paid: 0,
-    status: 'Issued',
-    issuedAt: new Date(),
+    status: initialStatus,
+    issuedAt: initialStatus === 'Draft' ? undefined : new Date(),
   });
 
-  // Advance linked booking stage to invoiced
-  await Booking.findByIdAndUpdate(bookingId, {
-    stage: 'invoiced',
-    $push: {
-      activityLog: {
-        action: `Invoice ${reference} issued`,
-        agent: req.user?.name || 'System',
-        date: new Date(),
+  // Advance linked booking stage to invoiced if bookingId is present
+  if (cleanBookingId) {
+    await Booking.findByIdAndUpdate(cleanBookingId, {
+      stage: 'invoiced',
+      $push: {
+        activityLog: {
+          action: `Invoice ${reference} issued`,
+          agent: req.user?.name || 'System',
+          date: new Date(),
+        },
       },
-    },
-  });
+    });
+  }
 
   res.status(201).json({ success: true, data: invoice });
 });
@@ -181,6 +190,7 @@ router.put('/:id', async (req, res) => {
   }
 
   const allowed = [
+    'bookingId',
     'dueDate',
     'service',
     'description',
@@ -190,7 +200,11 @@ router.put('/:id', async (req, res) => {
   ];
   for (const field of allowed) {
     if (req.body[field] !== undefined) {
-      invoice[field] = req.body[field];
+      if (field === 'bookingId' && !req.body[field]) {
+        invoice.bookingId = undefined;
+      } else {
+        invoice[field] = req.body[field];
+      }
     }
   }
 
@@ -203,6 +217,10 @@ router.put('/:id', async (req, res) => {
 
   if (req.body.status === 'Cancelled') {
     invoice.status = 'Cancelled';
+  } else if (req.body.status === 'Due' && invoice.paid <= 0) {
+    invoice.status = 'Due';
+  } else if (req.body.status === 'Draft' && invoice.paid <= 0) {
+    invoice.status = 'Draft';
   } else {
     invoice.status = deriveInvoiceStatus(invoice);
   }
@@ -211,9 +229,20 @@ router.put('/:id', async (req, res) => {
   res.json({ success: true, data: invoice });
 });
 
+// DELETE /api/invoices/:id
+router.delete('/:id', async (req, res) => {
+  const invoice = await Invoice.findByIdAndDelete(req.params.id);
+  if (!invoice) {
+    return res
+      .status(404)
+      .json({ success: false, message: 'Invoice not found' });
+  }
+  res.json({ success: true, data: invoice, message: 'Invoice removed' });
+});
+
 // POST /api/invoices/:id/payment  (Atomic Payment + Auto Receipt)
 router.post('/:id/payment', async (req, res) => {
-  const { amount, method, date, note, recordedBy } = req.body;
+  const { amount, method, date, reference: customRef, depositAccount, note, recordedBy } = req.body;
 
   const invoice = await Invoice.findById(req.params.id);
   if (!invoice) {
@@ -251,15 +280,17 @@ router.post('/:id/payment', async (req, res) => {
       .json({ success: false, message: 'Payment method is required' });
   }
 
-  const reference = await generateReceiptRef();
+  const reference =
+    customRef && customRef.trim() ? customRef.trim() : await generateReceiptRef();
 
   const payment = await Payment.create({
     reference,
     invoiceId: invoice._id,
     customerId: invoice.customerId,
-    bookingId: invoice.bookingId,
+    bookingId: invoice.bookingId || undefined,
     date: date ? new Date(date) : new Date(),
     method,
+    depositAccount,
     amount: payAmount,
     direction: 'Received',
     note: note || '',
@@ -281,6 +312,7 @@ router.post('/:id/payment', async (req, res) => {
 
   res.status(201).json({
     success: true,
+    data: payment,
     payment,
     invoice,
   });

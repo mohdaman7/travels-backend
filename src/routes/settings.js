@@ -31,6 +31,7 @@ router.put('/', async (req, res) => {
     'applicationPrefix',
     'invoiceFooter',
     'termsAndConditions',
+    'serviceCatalog',
   ];
   const updates = {};
   for (const field of allowed) {

@@ -19,7 +19,7 @@ const expenseSchema = new mongoose.Schema(
     method: {
       type: String,
       required: true,
-      enum: ['Cash', 'UPI', 'Bank Transfer', 'Card', 'Other'],
+      enum: ['Cash', 'UPI', 'Bank Transfer', 'Card', 'Cheque', 'Payment Link', 'Other'],
     },
     reference: { type: String },
     attachments: [attachmentSchema],

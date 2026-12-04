@@ -36,7 +36,7 @@ export function deriveInvoiceStatus(invoice) {
     if (invoice.dueDate && new Date(invoice.dueDate) < new Date()) {
       return 'Overdue';
     }
-    return 'Issued';
+    return invoice.status === 'Due' ? 'Due' : 'Issued';
   }
   if (balance <= 0) return 'Paid';
   if (invoice.paid > 0 && balance > 0) {

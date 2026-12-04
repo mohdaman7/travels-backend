@@ -6,20 +6,21 @@ const paymentSchema = new mongoose.Schema(
     invoiceId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Invoice',
-      required: true,
+      required: false,
     },
     customerId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Customer',
-      required: true,
+      required: false,
     },
     bookingId: { type: mongoose.Schema.Types.ObjectId, ref: 'Booking' },
     date: { type: Date, default: Date.now },
     method: {
       type: String,
       required: true,
-      enum: ['Cash', 'UPI', 'Bank Transfer', 'Card', 'Other'],
+      enum: ['Cash', 'UPI', 'Bank Transfer', 'Card', 'Cheque', 'Payment Link', 'Other'],
     },
+    depositAccount: { type: String, trim: true },
     amount: { type: Number, required: true, min: 0.01 },
     direction: {
       type: String,

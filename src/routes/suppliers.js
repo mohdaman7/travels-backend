@@ -56,10 +56,10 @@ router.post('/', async (req, res) => {
     serviceCategories,
   } = req.body;
 
-  if (!name || !phone || !email) {
+  if (!name || !phone) {
     return res.status(400).json({
       success: false,
-      message: 'name, phone and email are required',
+      message: 'name and phone are required',
     });
   }
 
@@ -68,7 +68,7 @@ router.post('/', async (req, res) => {
     category,
     contact,
     phone,
-    email,
+    email: email && email.trim() ? email.trim() : undefined,
     city,
     active,
     serviceCategories,
@@ -95,7 +95,6 @@ router.put('/:id', async (req, res) => {
     'category',
     'contact',
     'phone',
-    'email',
     'city',
     'active',
     'serviceCategories',
@@ -107,7 +106,16 @@ router.put('/:id', async (req, res) => {
     }
   }
 
-  const supplier = await Supplier.findByIdAndUpdate(req.params.id, updates, {
+  const updateOp = { $set: updates };
+  if (req.body.email !== undefined) {
+    if (req.body.email && req.body.email.trim()) {
+      updates.email = req.body.email.trim().toLowerCase();
+    } else {
+      updateOp.$unset = { email: 1 };
+    }
+  }
+
+  const supplier = await Supplier.findByIdAndUpdate(req.params.id, updateOp, {
     new: true,
     runValidators: true,
   });

@@ -21,18 +21,18 @@ const invoiceSchema = new mongoose.Schema(
     bookingId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Booking',
-      required: true,
+      required: false,
     },
     date: { type: Date, default: Date.now },
     dueDate: { type: Date, required: true },
-    service: { type: String },
+    service: { type: String, trim: true },
     description: { type: String },
     items: [invoiceItemSchema],
     amount: { type: Number, required: true },
     paid: { type: Number, default: 0 }, // recalculated from payments — never set by client
     status: {
       type: String,
-      enum: ['Draft', 'Issued', 'Partially Paid', 'Paid', 'Overdue', 'Cancelled'],
+      enum: ['Draft', 'Issued', 'Partially Paid', 'Paid', 'Due', 'Overdue', 'Cancelled'],
       default: 'Draft',
     },
     notes: { type: String },

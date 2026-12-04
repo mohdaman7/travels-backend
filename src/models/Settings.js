@@ -1,5 +1,17 @@
 import mongoose from 'mongoose';
 
+const serviceCatalogItemSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    name: { type: String, required: true, trim: true },
+    category: { type: String, trim: true, default: '' },
+    defaultPrice: { type: Number, default: 0 },
+    description: { type: String, default: '' },
+    active: { type: Boolean, default: true },
+  },
+  { _id: false }
+);
+
 const settingsSchema = new mongoose.Schema(
   {
     agencyName: { type: String, default: 'Wanderdunes Travels' },
@@ -16,6 +28,7 @@ const settingsSchema = new mongoose.Schema(
     applicationPrefix: { type: String, default: 'APP-WDT' },
     invoiceFooter: { type: String, default: 'Thank you for your business!' },
     termsAndConditions: { type: String },
+    serviceCatalog: { type: [serviceCatalogItemSchema], default: [] },
   },
   { timestamps: true }
 );

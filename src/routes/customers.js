@@ -43,17 +43,17 @@ router.get('/', async (req, res) => {
 // POST /api/customers
 router.post('/', async (req, res) => {
   const { name, phone, email, city, address, notes } = req.body;
-  if (!name || !phone || !email) {
+  if (!name || !phone) {
     return res.status(400).json({
       success: false,
-      message: 'name, phone and email are required',
+      message: 'name and phone are required',
     });
   }
 
   const customer = await Customer.create({
     name,
     phone,
-    email,
+    email: email && email.trim() ? email.trim() : undefined,
     city,
     address,
     notes,
@@ -75,7 +75,7 @@ router.get('/:id', async (req, res) => {
 
 // PUT /api/customers/:id
 router.put('/:id', async (req, res) => {
-  const allowed = ['name', 'phone', 'email', 'city', 'address', 'notes'];
+  const allowed = ['name', 'phone', 'city', 'address', 'notes'];
   const updates = {};
   for (const field of allowed) {
     if (req.body[field] !== undefined) {
@@ -83,7 +83,16 @@ router.put('/:id', async (req, res) => {
     }
   }
 
-  const customer = await Customer.findByIdAndUpdate(req.params.id, updates, {
+  const updateOp = { $set: updates };
+  if (req.body.email !== undefined) {
+    if (req.body.email && req.body.email.trim()) {
+      updates.email = req.body.email.trim().toLowerCase();
+    } else {
+      updateOp.$unset = { email: 1 };
+    }
+  }
+
+  const customer = await Customer.findByIdAndUpdate(req.params.id, updateOp, {
     new: true,
     runValidators: true,
   });

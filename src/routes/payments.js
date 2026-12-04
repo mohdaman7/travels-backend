@@ -3,6 +3,7 @@ import { protect } from '../middleware/auth.js';
 import Payment from '../models/Payment.js';
 import Invoice from '../models/Invoice.js';
 import Booking from '../models/Booking.js';
+import { generateReceiptRef } from '../utils/generateRef.js';
 import {
   recalculateInvoicePaid,
   deriveInvoiceStatus,
@@ -10,6 +11,75 @@ import {
 
 const router = express.Router();
 router.use(protect);
+
+// POST /api/payments (standalone / on-account credit / supplier payments)
+router.post('/', async (req, res) => {
+  const {
+    invoiceId,
+    customerId,
+    bookingId,
+    date,
+    method,
+    depositAccount,
+    amount,
+    direction = 'Received',
+    reference: customRef,
+    note = '',
+    recordedBy,
+  } = req.body;
+
+  const payAmount = Number(amount);
+  if (!payAmount || payAmount <= 0) {
+    return res.status(400).json({
+      success: false,
+      message: 'Payment amount must be a positive number',
+    });
+  }
+
+  if (!method) {
+    return res
+      .status(400)
+      .json({ success: false, message: 'Payment method is required' });
+  }
+
+  const reference =
+    customRef && customRef.trim() ? customRef.trim() : await generateReceiptRef();
+
+  const payment = await Payment.create({
+    reference,
+    invoiceId: invoiceId || undefined,
+    customerId: customerId || undefined,
+    bookingId: bookingId || undefined,
+    date: date ? new Date(date) : new Date(),
+    method,
+    depositAccount,
+    amount: payAmount,
+    direction,
+    note,
+    receiptStatus: 'Generated',
+    recordedBy: recordedBy || req.user?.name || 'System',
+  });
+
+  if (payment.invoiceId && payment.direction === 'Received') {
+    const invoice = await Invoice.findById(payment.invoiceId);
+    if (invoice) {
+      invoice.paid = await recalculateInvoicePaid(invoice._id);
+      invoice.status = deriveInvoiceStatus(invoice);
+      await invoice.save();
+    }
+  }
+
+  if (payment.bookingId && payment.direction === 'Received') {
+    await Booking.findByIdAndUpdate(payment.bookingId, {
+      $inc: { received: payAmount },
+    });
+  }
+
+  res.status(201).json({
+    success: true,
+    data: payment,
+  });
+});
 
 // GET /api/payments
 router.get('/', async (req, res) => {

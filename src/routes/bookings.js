@@ -88,6 +88,7 @@ router.post('/', async (req, res) => {
     supplierReference,
     cost,
     price,
+    received,
     notes,
     travelDocumentStatus,
     passengers,
@@ -96,7 +97,7 @@ router.post('/', async (req, res) => {
   const booking = await Booking.create({
     reference,
     customerId,
-    supplierId,
+    supplierId: supplierId || undefined,
     service,
     stage,
     status,
@@ -108,6 +109,7 @@ router.post('/', async (req, res) => {
     supplierReference,
     cost,
     price,
+    received: received !== undefined ? Number(received) : 0,
     notes,
     travelDocumentStatus,
     passengers,
@@ -168,7 +170,11 @@ router.put('/:id', async (req, res) => {
   const prevDocStatus = booking.travelDocumentStatus;
   for (const field of allowed) {
     if (req.body[field] !== undefined) {
-      booking[field] = req.body[field];
+      if (field === 'supplierId' && !req.body[field]) {
+        booking.supplierId = undefined;
+      } else {
+        booking[field] = req.body[field];
+      }
     }
   }
 

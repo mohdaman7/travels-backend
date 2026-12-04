@@ -48,7 +48,7 @@ const bookingSchema = new mongoose.Schema(
     service: {
       type: String,
       required: true,
-      enum: ['Air', 'Bus', 'Train', 'Hotel', 'Holiday Package', 'Tour Package'],
+      trim: true,
     },
     status: {
       type: String,

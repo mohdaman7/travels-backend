@@ -224,23 +224,14 @@ router.post('/:id/convert', async (req, res) => {
 
 // DELETE /api/quotations/:id
 router.delete('/:id', async (req, res) => {
-  const quotation = await Quotation.findById(req.params.id);
+  const quotation = await Quotation.findByIdAndDelete(req.params.id);
   if (!quotation) {
     return res
       .status(404)
       .json({ success: false, message: 'Quotation not found' });
   }
 
-  if (quotation.status !== 'Draft') {
-    return res.status(400).json({
-      success: false,
-      message:
-        'Only draft quotations can be deleted. Reject the quotation instead.',
-    });
-  }
-
-  await quotation.deleteOne();
-  res.json({ success: true, message: 'Quotation removed' });
+  res.json({ success: true, data: quotation, message: 'Quotation removed' });
 });
 
 export default router;
