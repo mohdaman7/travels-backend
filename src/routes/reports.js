@@ -47,6 +47,42 @@ function escapeCsv(val) {
   return `"${str.replace(/"/g, '""')}"`;
 }
 
+export function computeBookingCareOfCommission(b) {
+  if (b.status === 'Cancelled' || !b.careOf) return 0;
+  const profit = Math.max(0, (b.price || 0) - (b.cost || 0));
+  const rate = b.careOfRate || 25;
+  return Math.round(profit * (rate / 100));
+}
+
+function summarizeCareOf(bookings) {
+  const careOfTotals = {
+    Shanil: { bookings: 0, sales: 0, cost: 0, profit: 0, commission: 0 },
+    Shahzad: { bookings: 0, sales: 0, cost: 0, profit: 0, commission: 0 },
+    Direct: { bookings: 0, sales: 0, cost: 0, profit: 0, commission: 0 },
+  };
+  let totalCareOfCommission = 0;
+
+  for (const b of bookings) {
+    const key =
+      b.careOf === 'Shanil' || b.careOf === 'Shahzad' ? b.careOf : 'Direct';
+    const price = b.price || 0;
+    const cost = b.cost || 0;
+    const profit = b.status === 'Cancelled' ? 0 : price - cost;
+    const commission = computeBookingCareOfCommission(b);
+
+    careOfTotals[key].bookings += 1;
+    if (b.status !== 'Cancelled') {
+      careOfTotals[key].sales += price;
+      careOfTotals[key].cost += cost;
+      careOfTotals[key].profit += profit;
+      careOfTotals[key].commission += commission;
+      totalCareOfCommission += commission;
+    }
+  }
+
+  return { totalCareOfCommission, careOfTotals };
+}
+
 // GET /api/reports/summary
 router.get('/summary', async (req, res) => {
   const { period, dateFrom, dateTo } = req.query;
@@ -72,6 +108,7 @@ router.get('/summary', async (req, res) => {
     bookingsByServiceAgg,
     invoicedByMonthAgg,
     receivedByMonthAgg,
+    careOfBookings,
   ] = await Promise.all([
     Booking.aggregate([
       { $match: bookingDateMatch },
@@ -190,6 +227,7 @@ router.get('/summary', async (req, res) => {
       },
       { $sort: { _id: 1 } },
     ]),
+    Booking.find(bookingDateMatch).select('price cost status careOf careOfRate').lean(),
   ]);
 
   const bookingCounts = bookingCountsAgg[0] || {
@@ -228,6 +266,9 @@ router.get('/summary', async (req, res) => {
     a.month.localeCompare(b.month)
   );
 
+  const { totalCareOfCommission, careOfTotals } =
+    summarizeCareOf(careOfBookings);
+
   res.json({
     success: true,
     data: {
@@ -241,6 +282,10 @@ router.get('/summary', async (req, res) => {
       supplierPayments,
       expenses,
       operatingProfit: receivedPayments - supplierPayments - expenses,
+      totalCareOfCommission,
+      netCompanyProfit:
+        receivedPayments - supplierPayments - expenses - totalCareOfCommission,
+      careOfTotals,
       overdueInvoices,
       pendingQuotations,
       pendingApplications,
@@ -258,6 +303,7 @@ router.get('/bookings', async (req, res) => {
   const {
     service,
     status,
+    careOf,
     customerId,
     supplierId,
     dateFrom,
@@ -269,6 +315,13 @@ router.get('/bookings', async (req, res) => {
   const query = {};
   if (service) query.service = service;
   if (status) query.status = status;
+  if (careOf !== undefined) {
+    if (careOf === 'Direct' || careOf === '') {
+      query.careOf = { $in: ['', null] };
+    } else {
+      query.careOf = careOf;
+    }
+  }
   if (customerId) {
     query.customerId = mongoose.Types.ObjectId.isValid(customerId)
       ? new mongoose.Types.ObjectId(customerId)
@@ -288,7 +341,7 @@ router.get('/bookings', async (req, res) => {
   const pageNum = Math.max(1, Number(page) || 1);
   const limitNum = Math.max(1, Number(limit) || 50);
 
-  const [count, bookings, agg] = await Promise.all([
+  const [count, bookings, agg, allMatchingBookings] = await Promise.all([
     Booking.countDocuments(query),
     Booking.find(query)
       .populate('customerId', 'name')
@@ -306,10 +359,14 @@ router.get('/bookings', async (req, res) => {
         },
       },
     ]),
+    Booking.find(query).select('price cost status careOf careOfRate').lean(),
   ]);
 
   const totalRevenue = agg[0]?.totalRevenue || 0;
   const totalCost = agg[0]?.totalCost || 0;
+  const totalMargin = totalRevenue - totalCost;
+  const { totalCareOfCommission, careOfTotals } =
+    summarizeCareOf(allMatchingBookings);
 
   res.json({
     success: true,
@@ -319,7 +376,10 @@ router.get('/bookings', async (req, res) => {
     summary: {
       totalRevenue,
       totalCost,
-      totalMargin: totalRevenue - totalCost,
+      totalMargin,
+      totalCareOfCommission,
+      netMargin: totalMargin - totalCareOfCommission,
+      careOfTotals,
     },
     data: bookings,
   });

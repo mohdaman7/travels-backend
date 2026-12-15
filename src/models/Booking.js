@@ -84,6 +84,17 @@ const bookingSchema = new mongoose.Schema(
     cost: { type: Number, default: 0 },
     price: { type: Number, default: 0 },
     received: { type: Number, default: 0 },
+    careOf: {
+      type: String,
+      enum: ['', 'Shanil', 'Shahzad'],
+      default: '',
+    },
+    careOfRate: {
+      type: Number,
+      default: 0,
+      min: 0,
+      max: 100,
+    },
     notes: { type: String, default: '' },
     travelDocumentStatus: {
       type: String,
@@ -96,9 +107,37 @@ const bookingSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// Auto-set careOfRate when careOf is provided/cleared
+bookingSchema.pre('validate', function (next) {
+  if (!this.careOf) {
+    this.careOf = '';
+    if (this.isModified('careOf') && !this.isModified('careOfRate')) {
+      this.careOfRate = 0;
+    }
+  } else if (
+    (this.careOf === 'Shanil' || this.careOf === 'Shahzad') &&
+    (this.careOfRate === undefined ||
+      this.careOfRate === null ||
+      (this.isModified('careOf') &&
+        !this.isModified('careOfRate') &&
+        this.careOfRate === 0))
+  ) {
+    this.careOfRate = 25;
+  }
+  next();
+});
+
 // Virtual: margin
 bookingSchema.virtual('margin').get(function () {
   return this.price - this.cost;
+});
+
+// Virtual: careOfCommission
+bookingSchema.virtual('careOfCommission').get(function () {
+  if (this.status === 'Cancelled' || !this.careOf) return 0;
+  const profit = Math.max(0, (this.price || 0) - (this.cost || 0));
+  const rate = this.careOfRate || 25;
+  return Math.round(profit * (rate / 100));
 });
 
 bookingSchema.set('toJSON', {

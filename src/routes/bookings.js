@@ -24,6 +24,7 @@ router.get('/', async (req, res) => {
     status,
     stage,
     service,
+    careOf,
     dateFrom,
     dateTo,
     page = 1,
@@ -36,6 +37,13 @@ router.get('/', async (req, res) => {
   if (status) query.status = status;
   if (stage) query.stage = stage;
   if (service) query.service = service;
+  if (careOf !== undefined) {
+    if (careOf === 'Direct' || careOf === '') {
+      query.careOf = { $in: ['', null] };
+    } else {
+      query.careOf = careOf;
+    }
+  }
 
   if (dateFrom || dateTo) {
     query.bookingDate = {};
@@ -89,10 +97,20 @@ router.post('/', async (req, res) => {
     cost,
     price,
     received,
+    careOf,
+    careOfRate,
     notes,
     travelDocumentStatus,
     passengers,
   } = req.body;
+
+  const cleanCareOf = careOf ?? '';
+  const resolvedCareOfRate =
+    careOfRate !== undefined
+      ? Number(careOfRate)
+      : cleanCareOf === 'Shanil' || cleanCareOf === 'Shahzad'
+        ? 25
+        : 0;
 
   const booking = await Booking.create({
     reference,
@@ -110,6 +128,8 @@ router.post('/', async (req, res) => {
     cost,
     price,
     received: received !== undefined ? Number(received) : 0,
+    careOf: cleanCareOf,
+    careOfRate: resolvedCareOfRate,
     notes,
     travelDocumentStatus,
     passengers,
@@ -162,6 +182,8 @@ router.put('/:id', async (req, res) => {
     'cost',
     'price',
     'received',
+    'careOf',
+    'careOfRate',
     'notes',
     'travelDocumentStatus',
     'passengers',
@@ -172,10 +194,20 @@ router.put('/:id', async (req, res) => {
     if (req.body[field] !== undefined) {
       if (field === 'supplierId' && !req.body[field]) {
         booking.supplierId = undefined;
+      } else if (field === 'careOf') {
+        booking.careOf = req.body.careOf || '';
+      } else if (field === 'careOfRate') {
+        booking.careOfRate = Number(req.body.careOfRate);
       } else {
         booking[field] = req.body[field];
       }
     }
+  }
+
+  // Auto-adjust careOfRate when careOf is updated without explicit careOfRate
+  if (req.body.careOf !== undefined && req.body.careOfRate === undefined) {
+    booking.careOfRate =
+      booking.careOf === 'Shanil' || booking.careOf === 'Shahzad' ? 25 : 0;
   }
 
   if (
