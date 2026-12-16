@@ -1,6 +1,7 @@
 import express from 'express';
 import { protect } from '../middleware/auth.js';
 import Booking from '../models/Booking.js';
+import Invoice from '../models/Invoice.js';
 import { generateBookingRef } from '../utils/generateRef.js';
 
 const router = express.Router();
@@ -173,6 +174,8 @@ router.put('/:id', async (req, res) => {
     'customerId',
     'supplierId',
     'service',
+    'status',
+    'stage',
     'bookingDate',
     'travelDate',
     'origin',
@@ -189,6 +192,7 @@ router.put('/:id', async (req, res) => {
     'passengers',
   ];
 
+  const prevStatus = booking.status;
   const prevDocStatus = booking.travelDocumentStatus;
   for (const field of allowed) {
     if (req.body[field] !== undefined) {
@@ -208,6 +212,14 @@ router.put('/:id', async (req, res) => {
   if (req.body.careOf !== undefined && req.body.careOfRate === undefined) {
     booking.careOfRate =
       booking.careOf === 'Shanil' || booking.careOf === 'Shahzad' ? 25 : 0;
+  }
+
+  if (req.body.status === 'Cancelled' && prevStatus !== 'Cancelled') {
+    booking.activityLog.push({
+      action: 'Booking cancelled',
+      agent: req.user?.name || 'System',
+      date: new Date(),
+    });
   }
 
   if (
@@ -345,24 +357,22 @@ router.patch('/:id/select-supplier', async (req, res) => {
   res.json({ success: true, data: booking });
 });
 
-// DELETE /api/bookings/:id (soft delete -> Cancelled)
+// DELETE /api/bookings/:id (permanently remove booking + unpaid linked invoices)
 router.delete('/:id', async (req, res) => {
-  const booking = await Booking.findById(req.params.id);
+  const booking = await Booking.findByIdAndDelete(req.params.id);
   if (!booking) {
     return res
       .status(404)
       .json({ success: false, message: 'Booking not found' });
   }
 
-  booking.status = 'Cancelled';
-  booking.activityLog.push({
-    action: 'Booking cancelled',
-    agent: req.user?.name || 'System',
-    date: new Date(),
-  });
+  await Invoice.deleteMany({ bookingId: req.params.id, paid: 0 });
 
-  await booking.save();
-  res.json({ success: true, data: booking });
+  res.json({
+    success: true,
+    data: booking,
+    message: 'Booking permanently deleted',
+  });
 });
 
 // POST /api/bookings/:id/passenger
