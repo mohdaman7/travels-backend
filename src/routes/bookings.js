@@ -60,7 +60,7 @@ router.get('/', async (req, res) => {
     Booking.find(query)
       .populate('customerId', 'name phone city')
       .populate('supplierId', 'name category')
-      .sort({ bookingDate: -1 })
+      .sort({ bookingDate: -1, createdAt: -1 })
       .skip((pageNum - 1) * limitNum)
       .limit(limitNum),
   ]);
@@ -90,6 +90,7 @@ router.post('/', async (req, res) => {
     stage,
     status,
     bookingDate,
+    issuedDate,
     travelDate,
     origin,
     destination,
@@ -97,6 +98,7 @@ router.post('/', async (req, res) => {
     supplierReference,
     cost,
     price,
+    serviceCharge,
     received,
     careOf,
     careOfRate,
@@ -105,13 +107,21 @@ router.post('/', async (req, res) => {
     passengers,
   } = req.body;
 
-  const cleanCareOf = careOf ?? '';
+  const cleanCareOf = (careOf || '').trim();
   const resolvedCareOfRate =
     careOfRate !== undefined
       ? Number(careOfRate)
-      : cleanCareOf === 'Shanil' || cleanCareOf === 'Shahzad'
+      : cleanCareOf
         ? 25
         : 0;
+
+  const fallbackIssuedDate = (() => {
+    if (issuedDate) return issuedDate;
+    const d = bookingDate ? new Date(bookingDate) : new Date();
+    return Number.isNaN(d.getTime())
+      ? new Date().toISOString().split('T')[0]
+      : d.toISOString().split('T')[0];
+  })();
 
   const booking = await Booking.create({
     reference,
@@ -121,6 +131,7 @@ router.post('/', async (req, res) => {
     stage,
     status,
     bookingDate,
+    issuedDate: fallbackIssuedDate,
     travelDate,
     origin,
     destination,
@@ -128,6 +139,7 @@ router.post('/', async (req, res) => {
     supplierReference,
     cost,
     price,
+    serviceCharge: serviceCharge !== undefined ? Number(serviceCharge) : 0,
     received: received !== undefined ? Number(received) : 0,
     careOf: cleanCareOf,
     careOfRate: resolvedCareOfRate,
@@ -177,6 +189,7 @@ router.put('/:id', async (req, res) => {
     'status',
     'stage',
     'bookingDate',
+    'issuedDate',
     'travelDate',
     'origin',
     'destination',
@@ -184,6 +197,7 @@ router.put('/:id', async (req, res) => {
     'supplierReference',
     'cost',
     'price',
+    'serviceCharge',
     'received',
     'careOf',
     'careOfRate',
@@ -199,7 +213,7 @@ router.put('/:id', async (req, res) => {
       if (field === 'supplierId' && !req.body[field]) {
         booking.supplierId = undefined;
       } else if (field === 'careOf') {
-        booking.careOf = req.body.careOf || '';
+        booking.careOf = (req.body.careOf || '').trim();
       } else if (field === 'careOfRate') {
         booking.careOfRate = Number(req.body.careOfRate);
       } else {
@@ -210,8 +224,7 @@ router.put('/:id', async (req, res) => {
 
   // Auto-adjust careOfRate when careOf is updated without explicit careOfRate
   if (req.body.careOf !== undefined && req.body.careOfRate === undefined) {
-    booking.careOfRate =
-      booking.careOf === 'Shanil' || booking.careOf === 'Shahzad' ? 25 : 0;
+    booking.careOfRate = booking.careOf ? 25 : 0;
   }
 
   if (req.body.status === 'Cancelled' && prevStatus !== 'Cancelled') {
@@ -220,6 +233,10 @@ router.put('/:id', async (req, res) => {
       agent: req.user?.name || 'System',
       date: new Date(),
     });
+    await Invoice.updateMany(
+      { bookingId: req.params.id, paid: 0 },
+      { status: 'Cancelled' }
+    );
   }
 
   if (
@@ -370,6 +387,7 @@ router.delete('/:id', async (req, res) => {
 
   res.json({
     success: true,
+    deletedId: req.params.id,
     data: booking,
     message: 'Booking permanently deleted',
   });

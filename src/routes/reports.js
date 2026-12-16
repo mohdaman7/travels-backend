@@ -63,8 +63,11 @@ function summarizeCareOf(bookings) {
   let totalCareOfCommission = 0;
 
   for (const b of bookings) {
-    const key =
-      b.careOf === 'Shanil' || b.careOf === 'Shahzad' ? b.careOf : 'Direct';
+    const trimmed = (b.careOf || '').trim();
+    const key = trimmed || 'Direct';
+    if (!careOfTotals[key]) {
+      careOfTotals[key] = { bookings: 0, sales: 0, cost: 0, profit: 0, commission: 0 };
+    }
     const price = b.price || 0;
     const cost = b.cost || 0;
     const profit = b.status === 'Cancelled' ? 0 : price - cost;
@@ -92,9 +95,15 @@ router.get('/summary', async (req, res) => {
   const invoiceDateMatch = buildDateMatch('date', start, end);
   const paymentDateMatch = buildDateMatch('date', start, end);
   const expenseDateMatch = buildDateMatch('date', start, end);
+  const cancelledBookingIds = await Booking.find({ status: 'Cancelled' }).distinct('_id');
   const bookingDateMatch = buildDateMatch('bookingDate', start, end);
 
   const twelveMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 11, 1);
+
+  const activeInvoiceFilter = {
+    status: { $ne: 'Cancelled' },
+    bookingId: { $nin: cancelledBookingIds },
+  };
 
   const [
     bookingCountsAgg,
@@ -140,7 +149,7 @@ router.get('/summary', async (req, res) => {
       },
     ]),
     Invoice.aggregate([
-      { $match: { ...invoiceDateMatch, status: { $ne: 'Cancelled' } } },
+      { $match: { ...invoiceDateMatch, ...activeInvoiceFilter } },
       {
         $group: {
           _id: null,
@@ -178,6 +187,7 @@ router.get('/summary', async (req, res) => {
         $match: {
           dueDate: { $lt: now },
           status: { $nin: ['Paid', 'Cancelled'] },
+          bookingId: { $nin: cancelledBookingIds },
         },
       },
       {
@@ -350,7 +360,7 @@ router.get('/bookings', async (req, res) => {
       .skip((pageNum - 1) * limitNum)
       .limit(limitNum),
     Booking.aggregate([
-      { $match: query },
+      { $match: { ...query, status: { $ne: 'Cancelled' } } },
       {
         $group: {
           _id: null,
@@ -393,6 +403,7 @@ router.get('/financials', async (req, res) => {
   const invoiceDateMatch = buildDateMatch('date', start, end);
   const paymentDateMatch = buildDateMatch('date', start, end);
   const expenseDateMatch = buildDateMatch('date', start, end);
+  const cancelledBookingIds = await Booking.find({ status: 'Cancelled' }).distinct('_id');
 
   const [
     invoicesSummary,
@@ -441,7 +452,13 @@ router.get('/financials', async (req, res) => {
       },
     ]),
     Invoice.aggregate([
-      { $match: { ...invoiceDateMatch, status: { $ne: 'Cancelled' } } },
+      {
+        $match: {
+          ...invoiceDateMatch,
+          status: { $ne: 'Cancelled' },
+          bookingId: { $nin: cancelledBookingIds },
+        },
+      },
       {
         $group: {
           _id: '$customerId',
@@ -462,7 +479,12 @@ router.get('/financials', async (req, res) => {
       { $unwind: { path: '$customer', preserveNullAndEmptyArrays: true } },
     ]),
     Invoice.aggregate([
-      { $match: { status: { $ne: 'Cancelled' } } },
+      {
+        $match: {
+          status: { $ne: 'Cancelled' },
+          bookingId: { $nin: cancelledBookingIds },
+        },
+      },
       {
         $group: {
           _id: '$customerId',

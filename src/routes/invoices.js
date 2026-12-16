@@ -46,7 +46,7 @@ router.get('/', async (req, res) => {
     Invoice.find(query)
       .populate('customerId', 'name phone')
       .populate('bookingId', 'reference service')
-      .sort({ date: -1 })
+      .sort({ date: -1, createdAt: -1 })
       .skip((pageNum - 1) * limitNum)
       .limit(limitNum),
   ]);
@@ -196,12 +196,15 @@ router.put('/:id', async (req, res) => {
     'description',
     'items',
     'amount',
+    'paid',
     'notes',
   ];
   for (const field of allowed) {
     if (req.body[field] !== undefined) {
       if (field === 'bookingId' && !req.body[field]) {
         invoice.bookingId = undefined;
+      } else if (field === 'paid') {
+        invoice.paid = Math.max(0, Number(req.body.paid) || 0);
       } else {
         invoice[field] = req.body[field];
       }
@@ -215,12 +218,17 @@ router.put('/:id', async (req, res) => {
     });
   }
 
-  if (req.body.status === 'Cancelled') {
-    invoice.status = 'Cancelled';
-  } else if (req.body.status === 'Due' && invoice.paid <= 0) {
-    invoice.status = 'Due';
-  } else if (req.body.status === 'Draft' && invoice.paid <= 0) {
-    invoice.status = 'Draft';
+  const validStatuses = [
+    'Draft',
+    'Issued',
+    'Partially Paid',
+    'Paid',
+    'Due',
+    'Overdue',
+    'Cancelled',
+  ];
+  if (req.body.status && validStatuses.includes(req.body.status)) {
+    invoice.status = req.body.status;
   } else {
     invoice.status = deriveInvoiceStatus(invoice);
   }

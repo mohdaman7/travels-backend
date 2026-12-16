@@ -76,6 +76,7 @@ const bookingSchema = new mongoose.Schema(
       default: 'enquiry',
     },
     bookingDate: { type: Date, default: Date.now },
+    issuedDate: { type: String, default: '' },
     travelDate: { type: Date },
     origin: { type: String, trim: true },
     destination: { type: String, trim: true },
@@ -83,10 +84,11 @@ const bookingSchema = new mongoose.Schema(
     supplierReference: { type: String },
     cost: { type: Number, default: 0 },
     price: { type: Number, default: 0 },
+    serviceCharge: { type: Number, default: 0 },
     received: { type: Number, default: 0 },
     careOf: {
       type: String,
-      enum: ['', 'Shanil', 'Shahzad'],
+      trim: true,
       default: '',
     },
     careOfRate: {
@@ -107,20 +109,28 @@ const bookingSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// Auto-set careOfRate when careOf is provided/cleared
+// Auto-set issuedDate and careOfRate when careOf is provided/cleared
 bookingSchema.pre('validate', function (next) {
-  if (!this.careOf) {
-    this.careOf = '';
+  if (!this.issuedDate) {
+    const baseDate = this.bookingDate ? new Date(this.bookingDate) : new Date();
+    if (!Number.isNaN(baseDate.getTime())) {
+      this.issuedDate = baseDate.toISOString().split('T')[0];
+    }
+  }
+
+  const trimmedCareOf = (this.careOf || '').trim();
+  this.careOf = trimmedCareOf;
+
+  if (!trimmedCareOf) {
     if (this.isModified('careOf') && !this.isModified('careOfRate')) {
       this.careOfRate = 0;
     }
   } else if (
-    (this.careOf === 'Shanil' || this.careOf === 'Shahzad') &&
-    (this.careOfRate === undefined ||
-      this.careOfRate === null ||
-      (this.isModified('careOf') &&
-        !this.isModified('careOfRate') &&
-        this.careOfRate === 0))
+    this.careOfRate === undefined ||
+    this.careOfRate === null ||
+    (this.isModified('careOf') &&
+      !this.isModified('careOfRate') &&
+      this.careOfRate === 0)
   ) {
     this.careOfRate = 25;
   }
@@ -144,6 +154,12 @@ bookingSchema.set('toJSON', {
   virtuals: true,
   transform: (doc, ret) => {
     ret.id = ret._id.toString();
+    if (!ret.issuedDate && ret.bookingDate) {
+      const d = new Date(ret.bookingDate);
+      if (!Number.isNaN(d.getTime())) {
+        ret.issuedDate = d.toISOString().split('T')[0];
+      }
+    }
     delete ret._id;
     delete ret.__v;
     return ret;
