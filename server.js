@@ -1,5 +1,6 @@
 import 'express-async-errors';
 import express from 'express';
+import mongoose from 'mongoose';
 import dotenv from 'dotenv';
 import cors from 'cors';
 import morgan from 'morgan';
@@ -24,89 +25,99 @@ import reportsRouter from './src/routes/reports.js';
 
 dotenv.config();
 
-// Connect DB then seed admin
-const startServer = async () => {
-  await connectDB();
+const app = express();
+const PORT = process.env.PORT || 5000;
 
-  // Seed default admin on first run
-  try {
-    const { seedAdmin } = await import('./src/utils/seed.js');
-    await seedAdmin();
-  } catch (e) {
-    console.error('Seed error:', e.message);
-  }
+// ─── CORS & Preflight (MUST be first, before helmet/routes) ───
+const allowedOrigins = [
+  'https://wander-dunes-travel-desk.vercel.app',
+  'http://localhost:3000',
+  'http://localhost:5173',
+  process.env.FRONTEND_URL,
+].filter(Boolean);
 
-  const app = express();
-  const PORT = process.env.PORT || 5000;
+const corsOptions = {
+  origin: (origin, callback) => {
+    // Allow requests with no origin (mobile apps, curl, Postman, server-to-server)
+    if (!origin) return callback(null, true);
+    if (allowedOrigins.includes(origin)) return callback(null, true);
+    callback(new Error(`CORS: origin ${origin} not allowed`));
+  },
+  credentials: true,
+  methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  optionsSuccessStatus: 204,
+};
 
-  // ─── Security & Middleware ───
-  app.use(helmet());
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 
-  const allowedOrigins = [
-    process.env.FRONTEND_URL,
-    'http://localhost:3000',
-    'http://localhost:5173',
-    'https://wander-dunes-travel-desk.vercel.app',
-  ].filter(Boolean);
+// ─── Security & Middleware ───
+app.use(helmet());
+app.use(express.json());
 
-  app.use(
-    cors({
-      origin: (origin, callback) => {
-        // Allow requests with no origin (mobile apps, curl, Postman)
-        if (!origin) return callback(null, true);
-        if (allowedOrigins.includes(origin)) return callback(null, true);
-        callback(new Error(`CORS: origin ${origin} not allowed`));
-      },
-      credentials: true,
-    })
-  );
+if (process.env.NODE_ENV === 'development') {
+  app.use(morgan('dev'));
+}
 
-  app.use(express.json());
-
-  if (process.env.NODE_ENV === 'development') {
-    app.use(morgan('dev'));
-  }
-
-  // ─── Health Check ───
-  app.get('/api/health', (req, res) => {
-    res.json({
-      success: true,
-      status: 'ok',
-      timestamp: new Date().toISOString(),
-      environment: process.env.NODE_ENV,
-    });
+// ─── Non-Blocking Health Check ───
+app.get('/api/health', (req, res) => {
+  res.status(200).json({
+    success: true,
+    status: 'ok',
+    dbReady: mongoose.connection.readyState === 1,
+    timestamp: new Date().toISOString(),
+    environment: process.env.NODE_ENV,
   });
+});
 
-  // ─── API Routes ───
-  app.use('/api/auth', authRouter);
-  app.use('/api/customers', customersRouter);
-  app.use('/api/suppliers', suppliersRouter);
-  app.use('/api/bookings', bookingsRouter);
-  app.use('/api/quotations', quotationsRouter);
-  app.use('/api/invoices', invoicesRouter);
-  app.use('/api/payments', paymentsRouter);
-  app.use('/api/applications', applicationsRouter);
-  app.use('/api/expenses', expensesRouter);
-  app.use('/api/employees', employeesRouter);
-  app.use('/api/settings', settingsRouter);
-  app.use('/api/reports', reportsRouter);
+// ─── API Routes ───
+app.use('/api/auth', authRouter);
+app.use('/api/customers', customersRouter);
+app.use('/api/suppliers', suppliersRouter);
+app.use('/api/bookings', bookingsRouter);
+app.use('/api/quotations', quotationsRouter);
+app.use('/api/invoices', invoicesRouter);
+app.use('/api/payments', paymentsRouter);
+app.use('/api/applications', applicationsRouter);
+app.use('/api/expenses', expensesRouter);
+app.use('/api/employees', employeesRouter);
+app.use('/api/settings', settingsRouter);
+app.use('/api/reports', reportsRouter);
 
-  // ─── 404 Handler for unknown API routes ───
-  app.use((req, res) => {
-    res.status(404).json({
-      success: false,
-      message: `Route ${req.method} ${req.originalUrl} not found`,
-    });
+// ─── 404 Handler for unknown API routes ───
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    message: `Route ${req.method} ${req.originalUrl} not found`,
   });
+});
 
-  // ─── Global Error Handler (must be last) ───
-  app.use(errorHandler);
+// ─── Global Error Handler (must be last) ───
+app.use(errorHandler);
 
+export default app;
+
+// Start HTTP server immediately (non-blocking) so Render health checks & preflight never time out
+const isMainModule =
+  process.argv[1] &&
+  import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop());
+
+if (isMainModule) {
   app.listen(PORT, () => {
     console.log(
       `Server running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`
     );
   });
-};
 
-startServer();
+  // Connect MongoDB & seed admin in background
+  connectDB().then(async (connected) => {
+    if (!connected) return;
+    try {
+      const { seedAdmin } = await import('./src/utils/seed.js');
+      await seedAdmin();
+    } catch (e) {
+      console.error('Seed error:', e.message);
+    }
+  });
+}

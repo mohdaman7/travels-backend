@@ -1,4 +1,5 @@
 import express from 'express';
+import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { protect } from '../middleware/auth.js';
@@ -8,6 +9,13 @@ const router = express.Router();
 
 // POST /api/auth/login (public)
 router.post('/login', async (req, res) => {
+  if (mongoose.connection.readyState !== 1) {
+    return res.status(503).json({
+      success: false,
+      message: 'Database is connecting — please retry in a few seconds.',
+    });
+  }
+
   const { email, password } = req.body;
   if (!email || !password) {
     return res.status(400).json({
@@ -18,7 +26,9 @@ router.post('/login', async (req, res) => {
 
   const employee = await Employee.findOne({
     email: email.toLowerCase().trim(),
-  }).select('+password');
+  })
+    .select('+password')
+    .lean();
 
   if (!employee) {
     return res
