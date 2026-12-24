@@ -1,6 +1,7 @@
 import express from 'express';
 import { protect } from '../middleware/auth.js';
 import Payment from '../models/Payment.js';
+import Invoice from '../models/Invoice.js';
 import { generateReceiptRef } from '../utils/generateRef.js';
 import { syncLinkedBalances } from '../utils/financials.js';
 
@@ -20,6 +21,7 @@ router.post('/', async (req, res) => {
     direction = 'Received',
     reference: customRef,
     note = '',
+    items,
     recordedBy,
   } = req.body;
 
@@ -39,6 +41,22 @@ router.post('/', async (req, res) => {
 
   const reference = await generateReceiptRef(customRef);
 
+  let paymentItems = Array.isArray(items) && items.length > 0 ? items : undefined;
+  if (!paymentItems && invoiceId) {
+    const linkedInvoice = await Invoice.findById(invoiceId).select('items').lean();
+    if (linkedInvoice?.items?.length) {
+      paymentItems = linkedInvoice.items.map((it) => ({
+        description: it.description,
+        passengerName: it.passengerName,
+        service: it.service,
+        pnr: it.pnr,
+        quantity: it.quantity,
+        rate: it.rate,
+        amount: it.amount,
+      }));
+    }
+  }
+
   const payment = await Payment.create({
     reference,
     invoiceId: invoiceId || undefined,
@@ -50,6 +68,7 @@ router.post('/', async (req, res) => {
     amount: payAmount,
     direction,
     note,
+    items: paymentItems,
     receiptStatus: 'Generated',
     recordedBy: recordedBy || req.user?.name || 'System',
   });
@@ -159,6 +178,7 @@ router.put('/:id', async (req, res) => {
   if (req.body.depositAccount !== undefined)
     payment.depositAccount = req.body.depositAccount;
   if (req.body.note !== undefined) payment.note = req.body.note;
+  if (req.body.items !== undefined) payment.items = req.body.items;
 
   await payment.save();
 

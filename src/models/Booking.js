@@ -11,6 +11,27 @@ const passengerSchema = new mongoose.Schema(
   { _id: true }
 );
 
+const lineItemSchema = new mongoose.Schema(
+  {
+    id: { type: String },
+    memberName: { type: String, trim: true },
+    passengerType: {
+      type: String,
+      enum: ['Adult', 'Child', 'Infant'],
+      default: 'Adult',
+    },
+    service: { type: String, trim: true },
+    supplierId: { type: String },
+    supplierReference: { type: String },
+    origin: { type: String, trim: true },
+    destination: { type: String, trim: true },
+    cost: { type: Number, default: 0 },
+    price: { type: Number, default: 0 },
+    serviceCharge: { type: Number, default: 0 },
+  },
+  { _id: false }
+);
+
 const supplierOptionSchema = new mongoose.Schema(
   {
     supplierId: { type: mongoose.Schema.Types.ObjectId, ref: 'Supplier' },
@@ -103,6 +124,7 @@ const bookingSchema = new mongoose.Schema(
       enum: ['Draft', 'Confirmed Details', 'Issued to Customer'],
     },
     passengers: [passengerSchema],
+    lineItems: [lineItemSchema],
     supplierOptions: [supplierOptionSchema],
     activityLog: [activityLogSchema],
   },

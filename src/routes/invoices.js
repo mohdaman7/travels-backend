@@ -97,7 +97,7 @@ router.post('/', async (req, res) => {
   }
 
   const reference = await generateInvoiceRef(req.body.reference);
-  const { date, service, description, items, notes, status } = req.body;
+  const { date, service, description, serviceCharge, items, notes, status } = req.body;
   const cleanBookingId = bookingId || undefined;
   const initialStatus = ['Draft', 'Issued', 'Due'].includes(status)
     ? status
@@ -111,6 +111,7 @@ router.post('/', async (req, res) => {
     dueDate,
     service,
     description,
+    serviceCharge: serviceCharge !== undefined ? Number(serviceCharge) : 0,
     items,
     amount,
     notes,
@@ -194,6 +195,7 @@ router.put('/:id', async (req, res) => {
     'dueDate',
     'service',
     'description',
+    'serviceCharge',
     'items',
     'amount',
     'paid',
@@ -250,7 +252,16 @@ router.delete('/:id', async (req, res) => {
 
 // POST /api/invoices/:id/payment  (Atomic Payment + Auto Receipt)
 router.post('/:id/payment', async (req, res) => {
-  const { amount, method, date, reference: customRef, depositAccount, note, recordedBy } = req.body;
+  const {
+    amount,
+    method,
+    date,
+    reference: customRef,
+    depositAccount,
+    note,
+    items,
+    recordedBy,
+  } = req.body;
 
   const invoice = await Invoice.findById(req.params.id);
   if (!invoice) {
@@ -290,6 +301,21 @@ router.post('/:id/payment', async (req, res) => {
 
   const reference = await generateReceiptRef(customRef);
 
+  const paymentItems =
+    Array.isArray(items) && items.length > 0
+      ? items
+      : Array.isArray(invoice.items) && invoice.items.length > 0
+        ? invoice.items.map((it) => ({
+            description: it.description,
+            passengerName: it.passengerName,
+            service: it.service,
+            pnr: it.pnr,
+            quantity: it.quantity,
+            rate: it.rate,
+            amount: it.amount,
+          }))
+        : undefined;
+
   const payment = await Payment.create({
     reference,
     invoiceId: invoice._id,
@@ -301,6 +327,7 @@ router.post('/:id/payment', async (req, res) => {
     amount: payAmount,
     direction: 'Received',
     note: note || '',
+    items: paymentItems,
     receiptStatus: 'Generated',
     recordedBy: recordedBy || req.user?.name || 'System',
   });

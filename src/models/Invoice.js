@@ -2,10 +2,13 @@ import mongoose from 'mongoose';
 
 const invoiceItemSchema = new mongoose.Schema(
   {
-    description: { type: String, required: true },
+    description: { type: String, default: '' },
+    passengerName: { type: String, trim: true },
+    service: { type: String, trim: true },
+    pnr: { type: String, trim: true },
     quantity: { type: Number, default: 1 },
-    rate: { type: Number, required: true },
-    amount: { type: Number, required: true },
+    rate: { type: Number, default: 0 },
+    amount: { type: Number, default: 0 },
   },
   { _id: true }
 );
@@ -27,6 +30,7 @@ const invoiceSchema = new mongoose.Schema(
     dueDate: { type: Date, required: true },
     service: { type: String, trim: true },
     description: { type: String },
+    serviceCharge: { type: Number, default: 0 },
     items: [invoiceItemSchema],
     amount: { type: Number, required: true },
     paid: { type: Number, default: 0 }, // recalculated from payments — never set by client

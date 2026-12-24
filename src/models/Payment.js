@@ -1,5 +1,18 @@
 import mongoose from 'mongoose';
 
+const paymentItemSchema = new mongoose.Schema(
+  {
+    description: { type: String, default: '' },
+    passengerName: { type: String, trim: true },
+    service: { type: String, trim: true },
+    pnr: { type: String, trim: true },
+    quantity: { type: Number, default: 1 },
+    rate: { type: Number, default: 0 },
+    amount: { type: Number, default: 0 },
+  },
+  { _id: true }
+);
+
 const paymentSchema = new mongoose.Schema(
   {
     reference: { type: String, unique: true, sparse: true },
@@ -28,6 +41,7 @@ const paymentSchema = new mongoose.Schema(
       default: 'Received',
     },
     note: { type: String, default: '' },
+    items: [paymentItemSchema],
     receiptStatus: {
       type: String,
       enum: ['Generated', 'Void'],

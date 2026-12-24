@@ -105,6 +105,7 @@ router.post('/', async (req, res) => {
     notes,
     travelDocumentStatus,
     passengers,
+    lineItems,
   } = req.body;
 
   const cleanCareOf = (careOf || '').trim();
@@ -146,6 +147,7 @@ router.post('/', async (req, res) => {
     notes,
     travelDocumentStatus,
     passengers,
+    lineItems,
     activityLog: [
       {
         action: 'Booking created',
@@ -204,6 +206,7 @@ router.put('/:id', async (req, res) => {
     'notes',
     'travelDocumentStatus',
     'passengers',
+    'lineItems',
   ];
 
   const prevStatus = booking.status;
