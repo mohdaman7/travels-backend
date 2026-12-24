@@ -1,63 +1,63 @@
-// Reference number generators for all entities.
-// Each function counts documents created in the current calendar year
-// to produce a zero-padded sequence: PREFIX-WDT-YYYY-NNN
+// Collision-proof reference number generators for all entities.
+// Format: PREFIX-WDT-YYYY-NNN (zero-padded to at least 3 digits, e.g. BK-WDT-2026-001).
 
-export async function generateBookingRef() {
+export async function generateUniqueReference(Model, prefix, preferredRef) {
+  const trimmedPreferred =
+    typeof preferredRef === 'string' ? preferredRef.trim() : '';
+  if (trimmedPreferred) {
+    const exists = await Model.exists({ reference: trimmedPreferred });
+    if (!exists) return trimmedPreferred;
+  }
+
+  const year = new Date().getFullYear();
+  const yearPrefix = `${prefix}-WDT-${year}-`;
+
+  const docs = await Model.find({
+    reference: { $regex: `^${yearPrefix}` },
+  })
+    .select('reference')
+    .lean();
+
+  let maxSeq = 0;
+  for (const doc of docs) {
+    const suffix = doc.reference.slice(yearPrefix.length);
+    if (/^\d+$/.test(suffix)) {
+      const num = parseInt(suffix, 10);
+      if (num > maxSeq) maxSeq = num;
+    }
+  }
+
+  let nextSeq = maxSeq + 1;
+  let candidate = `${yearPrefix}${String(nextSeq).padStart(3, '0')}`;
+  while (await Model.exists({ reference: candidate })) {
+    nextSeq += 1;
+    candidate = `${yearPrefix}${String(nextSeq).padStart(3, '0')}`;
+  }
+
+  return candidate;
+}
+
+export async function generateBookingRef(preferredRef) {
   const { default: Booking } = await import('../models/Booking.js');
-  const year = new Date().getFullYear();
-  const count = await Booking.countDocuments({
-    createdAt: {
-      $gte: new Date(`${year}-01-01`),
-      $lt: new Date(`${year + 1}-01-01`),
-    },
-  });
-  return `BK-WDT-${year}-${String(count + 1).padStart(3, '0')}`;
+  return generateUniqueReference(Booking, 'BK', preferredRef);
 }
 
-export async function generateQuotationRef() {
+export async function generateQuotationRef(preferredRef) {
   const { default: Quotation } = await import('../models/Quotation.js');
-  const year = new Date().getFullYear();
-  const count = await Quotation.countDocuments({
-    createdAt: {
-      $gte: new Date(`${year}-01-01`),
-      $lt: new Date(`${year + 1}-01-01`),
-    },
-  });
-  return `QT-WDT-${year}-${String(count + 1).padStart(3, '0')}`;
+  return generateUniqueReference(Quotation, 'QT', preferredRef);
 }
 
-export async function generateInvoiceRef() {
+export async function generateInvoiceRef(preferredRef) {
   const { default: Invoice } = await import('../models/Invoice.js');
-  const year = new Date().getFullYear();
-  const count = await Invoice.countDocuments({
-    createdAt: {
-      $gte: new Date(`${year}-01-01`),
-      $lt: new Date(`${year + 1}-01-01`),
-    },
-  });
-  return `INV-WDT-${year}-${String(count + 1).padStart(3, '0')}`;
+  return generateUniqueReference(Invoice, 'INV', preferredRef);
 }
 
-export async function generateReceiptRef() {
+export async function generateReceiptRef(preferredRef) {
   const { default: Payment } = await import('../models/Payment.js');
-  const year = new Date().getFullYear();
-  const count = await Payment.countDocuments({
-    createdAt: {
-      $gte: new Date(`${year}-01-01`),
-      $lt: new Date(`${year + 1}-01-01`),
-    },
-  });
-  return `RCP-WDT-${year}-${String(count + 1).padStart(3, '0')}`;
+  return generateUniqueReference(Payment, 'RCP', preferredRef);
 }
 
-export async function generateAppRef() {
+export async function generateAppRef(preferredRef) {
   const { default: Application } = await import('../models/Application.js');
-  const year = new Date().getFullYear();
-  const count = await Application.countDocuments({
-    createdAt: {
-      $gte: new Date(`${year}-01-01`),
-      $lt: new Date(`${year + 1}-01-01`),
-    },
-  });
-  return `APP-WDT-${year}-${String(count + 1).padStart(3, '0')}`;
+  return generateUniqueReference(Application, 'APP', preferredRef);
 }

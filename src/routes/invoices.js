@@ -96,7 +96,7 @@ router.post('/', async (req, res) => {
     });
   }
 
-  const reference = await generateInvoiceRef();
+  const reference = await generateInvoiceRef(req.body.reference);
   const { date, service, description, items, notes, status } = req.body;
   const cleanBookingId = bookingId || undefined;
   const initialStatus = ['Draft', 'Issued', 'Due'].includes(status)
@@ -288,8 +288,7 @@ router.post('/:id/payment', async (req, res) => {
       .json({ success: false, message: 'Payment method is required' });
   }
 
-  const reference =
-    customRef && customRef.trim() ? customRef.trim() : await generateReceiptRef();
+  const reference = await generateReceiptRef(customRef);
 
   const payment = await Payment.create({
     reference,

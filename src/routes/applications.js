@@ -115,7 +115,7 @@ router.post('/', async (req, res) => {
     });
   }
 
-  const reference = await generateAppRef();
+  const reference = await generateAppRef(req.body.reference);
   const checklistItems = getDefaultChecklist(kind, applicationType);
   const {
     destination,

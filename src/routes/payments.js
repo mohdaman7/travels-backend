@@ -37,8 +37,7 @@ router.post('/', async (req, res) => {
       .json({ success: false, message: 'Payment method is required' });
   }
 
-  const reference =
-    customRef && customRef.trim() ? customRef.trim() : await generateReceiptRef();
+  const reference = await generateReceiptRef(customRef);
 
   const payment = await Payment.create({
     reference,

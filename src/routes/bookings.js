@@ -84,7 +84,7 @@ router.post('/', async (req, res) => {
     });
   }
 
-  const reference = await generateBookingRef();
+  const reference = await generateBookingRef(req.body.reference);
   const {
     supplierId,
     stage,

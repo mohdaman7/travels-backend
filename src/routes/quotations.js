@@ -70,7 +70,7 @@ router.post('/', async (req, res) => {
     });
   }
 
-  const reference = await generateQuotationRef();
+  const reference = await generateQuotationRef(req.body.reference);
   const {
     date,
     description,
