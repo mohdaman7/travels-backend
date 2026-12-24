@@ -1,13 +1,8 @@
 import express from 'express';
 import { protect } from '../middleware/auth.js';
 import Payment from '../models/Payment.js';
-import Invoice from '../models/Invoice.js';
-import Booking from '../models/Booking.js';
 import { generateReceiptRef } from '../utils/generateRef.js';
-import {
-  recalculateInvoicePaid,
-  deriveInvoiceStatus,
-} from '../utils/financials.js';
+import { syncLinkedBalances } from '../utils/financials.js';
 
 const router = express.Router();
 router.use(protect);
@@ -60,19 +55,8 @@ router.post('/', async (req, res) => {
     recordedBy: recordedBy || req.user?.name || 'System',
   });
 
-  if (payment.invoiceId && payment.direction === 'Received') {
-    const invoice = await Invoice.findById(payment.invoiceId);
-    if (invoice) {
-      invoice.paid = await recalculateInvoicePaid(invoice._id);
-      invoice.status = deriveInvoiceStatus(invoice);
-      await invoice.save();
-    }
-  }
-
-  if (payment.bookingId && payment.direction === 'Received') {
-    await Booking.findByIdAndUpdate(payment.bookingId, {
-      $inc: { received: payAmount },
-    });
+  if (payment.direction === 'Received') {
+    await syncLinkedBalances(payment);
   }
 
   res.status(201).json({
@@ -150,6 +134,62 @@ router.get('/:id', async (req, res) => {
   res.json({ success: true, data: payment });
 });
 
+// PUT /api/payments/:id
+router.put('/:id', async (req, res) => {
+  const payment = await Payment.findById(req.params.id);
+  if (!payment) {
+    return res
+      .status(404)
+      .json({ success: false, message: 'Payment not found' });
+  }
+
+  if (req.body.amount !== undefined) {
+    const payAmount = Number(req.body.amount);
+    if (!payAmount || payAmount <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Payment amount must be a positive number',
+      });
+    }
+    payment.amount = payAmount;
+  }
+
+  if (req.body.method !== undefined) payment.method = req.body.method;
+  if (req.body.date !== undefined) payment.date = new Date(req.body.date);
+  if (req.body.reference !== undefined) payment.reference = req.body.reference;
+  if (req.body.depositAccount !== undefined)
+    payment.depositAccount = req.body.depositAccount;
+  if (req.body.note !== undefined) payment.note = req.body.note;
+
+  await payment.save();
+
+  if (payment.direction === 'Received') {
+    await syncLinkedBalances(payment);
+  }
+
+  res.json({ success: true, data: payment });
+});
+
+// DELETE /api/payments/:id
+router.delete('/:id', async (req, res) => {
+  const payment = await Payment.findByIdAndDelete(req.params.id);
+  if (!payment) {
+    return res
+      .status(404)
+      .json({ success: false, message: 'Payment not found' });
+  }
+
+  if (payment.direction === 'Received') {
+    await syncLinkedBalances(payment);
+  }
+
+  res.json({
+    success: true,
+    deletedId: req.params.id,
+    message: 'Payment deleted',
+  });
+});
+
 // PATCH /api/payments/:id/void
 router.patch('/:id/void', async (req, res) => {
   const payment = await Payment.findById(req.params.id);
@@ -168,20 +208,10 @@ router.patch('/:id/void', async (req, res) => {
   payment.receiptStatus = 'Void';
   await payment.save();
 
-  // Recalculate invoice.paid and re-derive status
-  const invoice = await Invoice.findById(payment.invoiceId);
-  if (invoice) {
-    invoice.paid = await recalculateInvoicePaid(invoice._id);
-    invoice.status = deriveInvoiceStatus(invoice);
-    await invoice.save();
-  }
-
-  // Adjust booking.received if applicable
-  if (payment.bookingId && payment.direction === 'Received') {
-    await Booking.findByIdAndUpdate(payment.bookingId, {
-      $inc: { received: -payment.amount },
-    });
-  }
+  const invoice =
+    payment.direction === 'Received'
+      ? await syncLinkedBalances(payment)
+      : null;
 
   res.json({
     success: true,
