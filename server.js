@@ -46,6 +46,7 @@ const corsOptions = {
   credentials: true,
   methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
+  maxAge: 86400,
   optionsSuccessStatus: 204,
 };
 
@@ -53,7 +54,11 @@ app.use(cors(corsOptions));
 app.options('*', cors(corsOptions));
 
 // ─── Security & Middleware ───
-app.use(helmet());
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  })
+);
 app.use(express.json());
 
 if (process.env.NODE_ENV === 'development') {
