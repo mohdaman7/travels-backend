@@ -22,10 +22,12 @@ import expensesRouter from './src/routes/expenses.js';
 import employeesRouter from './src/routes/employees.js';
 import settingsRouter from './src/routes/settings.js';
 import reportsRouter from './src/routes/reports.js';
+import bootstrapRouter from './src/routes/bootstrap.js';
 
 dotenv.config();
 
 const app = express();
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 5000;
 
 // ─── CORS & Preflight (MUST be first, before helmet/routes) ───
@@ -89,6 +91,7 @@ app.use('/api/expenses', expensesRouter);
 app.use('/api/employees', employeesRouter);
 app.use('/api/settings', settingsRouter);
 app.use('/api/reports', reportsRouter);
+app.use('/api/bootstrap', bootstrapRouter);
 
 // ─── 404 Handler for unknown API routes ───
 app.use((req, res) => {
