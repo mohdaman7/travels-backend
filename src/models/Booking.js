@@ -143,19 +143,29 @@ bookingSchema.pre('validate', function (next) {
   const trimmedCareOf = (this.careOf || '').trim();
   this.careOf = trimmedCareOf;
 
-  if (!trimmedCareOf) {
-    if (this.isModified('careOf') && !this.isModified('careOfRate')) {
-      this.careOfRate = 0;
-    }
-  } else if (
+  if (
     this.careOfRate === undefined ||
     this.careOfRate === null ||
-    (this.isModified('careOf') &&
+    (trimmedCareOf &&
+      this.isModified('careOf') &&
       !this.isModified('careOfRate') &&
       this.careOfRate === 0)
   ) {
-    this.careOfRate = 25;
+    this.careOfRate = trimmedCareOf ? 25 : 0;
   }
+
+  const isCancelled = this.status === 'Cancelled';
+  if (Array.isArray(this.lineItems) && this.lineItems.length > 0) {
+    for (const item of this.lineItems) {
+      item.serviceCharge = isCancelled
+        ? 0
+        : Math.max(0, Number(item.price || 0) - Number(item.cost || 0));
+    }
+  }
+  this.serviceCharge = isCancelled
+    ? 0
+    : Math.max(0, Number(this.price || 0) - Number(this.cost || 0));
+
   next();
 });
 
@@ -182,6 +192,10 @@ bookingSchema.set('toJSON', {
         ret.issuedDate = d.toISOString().split('T')[0];
       }
     }
+    ret.serviceCharge =
+      ret.status === 'Cancelled'
+        ? 0
+        : Math.max(0, Number(ret.price || 0) - Number(ret.cost || 0));
     delete ret._id;
     delete ret.__v;
     return ret;

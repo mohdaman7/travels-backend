@@ -61,6 +61,7 @@ function summarizeCareOf(bookings) {
     Direct: { bookings: 0, sales: 0, cost: 0, profit: 0, commission: 0 },
   };
   let totalCareOfCommission = 0;
+  let totalServiceCharge = 0;
 
   for (const b of bookings) {
     const trimmed = (b.careOf || '').trim();
@@ -80,10 +81,11 @@ function summarizeCareOf(bookings) {
       careOfTotals[key].profit += profit;
       careOfTotals[key].commission += commission;
       totalCareOfCommission += commission;
+      totalServiceCharge += Math.max(0, price - cost);
     }
   }
 
-  return { totalCareOfCommission, careOfTotals };
+  return { totalCareOfCommission, totalServiceCharge, careOfTotals };
 }
 
 // GET /api/reports/summary
@@ -276,7 +278,7 @@ router.get('/summary', async (req, res) => {
     a.month.localeCompare(b.month)
   );
 
-  const { totalCareOfCommission, careOfTotals } =
+  const { totalCareOfCommission, totalServiceCharge, careOfTotals } =
     summarizeCareOf(careOfBookings);
 
   res.json({
@@ -292,6 +294,7 @@ router.get('/summary', async (req, res) => {
       supplierPayments,
       expenses,
       operatingProfit: receivedPayments - supplierPayments - expenses,
+      totalServiceCharge,
       totalCareOfCommission,
       netCompanyProfit:
         receivedPayments - supplierPayments - expenses - totalCareOfCommission,
@@ -375,7 +378,7 @@ router.get('/bookings', async (req, res) => {
   const totalRevenue = agg[0]?.totalRevenue || 0;
   const totalCost = agg[0]?.totalCost || 0;
   const totalMargin = totalRevenue - totalCost;
-  const { totalCareOfCommission, careOfTotals } =
+  const { totalCareOfCommission, totalServiceCharge, careOfTotals } =
     summarizeCareOf(allMatchingBookings);
 
   res.json({
@@ -387,6 +390,7 @@ router.get('/bookings', async (req, res) => {
       totalRevenue,
       totalCost,
       totalMargin,
+      totalServiceCharge,
       totalCareOfCommission,
       netMargin: totalMargin - totalCareOfCommission,
       careOfTotals,
@@ -413,6 +417,7 @@ router.get('/financials', async (req, res) => {
     customerReceivables,
     supplierCostsAgg,
     supplierPaymentsAgg,
+    activeBookingsForServiceCharge,
   ] = await Promise.all([
     Invoice.aggregate([
       { $match: invoiceDateMatch },
@@ -546,7 +551,15 @@ router.get('/financials', async (req, res) => {
         },
       },
     ]),
+    Booking.find({ status: { $ne: 'Cancelled' } })
+      .select('price cost status')
+      .lean(),
   ]);
+
+  const totalServiceCharge = activeBookingsForServiceCharge.reduce(
+    (sum, b) => sum + Math.max(0, Number(b.price || 0) - Number(b.cost || 0)),
+    0
+  );
 
   const paidBySupplier = new Map();
   for (const row of supplierPaymentsAgg) {
@@ -573,6 +586,7 @@ router.get('/financials', async (req, res) => {
       topCustomers,
       customerReceivables,
       supplierPayables,
+      totalServiceCharge,
     },
   });
 });

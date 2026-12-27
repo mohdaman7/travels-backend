@@ -47,6 +47,10 @@ function normalizeBooking(b) {
     }
   }
   doc.margin = (doc.price || 0) - (doc.cost || 0);
+  doc.serviceCharge =
+    doc.status === 'Cancelled'
+      ? 0
+      : Math.max(0, Number(doc.price || 0) - Number(doc.cost || 0));
   return doc;
 }
 

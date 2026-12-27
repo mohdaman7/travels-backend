@@ -124,6 +124,20 @@ router.post('/', async (req, res) => {
       : d.toISOString().split('T')[0];
   })();
 
+  const finalCost = Number(cost || 0);
+  const finalPrice = Number(price || 0);
+  const isCancelled = status === 'Cancelled';
+  const normalizedLineItems = Array.isArray(lineItems)
+    ? lineItems.map((item) => ({
+        ...item,
+        cost: Number(item.cost || 0),
+        price: Number(item.price || 0),
+        serviceCharge: isCancelled
+          ? 0
+          : Math.max(0, Number(item.price || 0) - Number(item.cost || 0)),
+      }))
+    : undefined;
+
   const booking = await Booking.create({
     reference,
     customerId,
@@ -138,16 +152,16 @@ router.post('/', async (req, res) => {
     destination,
     description,
     supplierReference,
-    cost,
-    price,
-    serviceCharge: serviceCharge !== undefined ? Number(serviceCharge) : 0,
+    cost: finalCost,
+    price: finalPrice,
+    serviceCharge: isCancelled ? 0 : Math.max(0, finalPrice - finalCost),
     received: received !== undefined ? Number(received) : 0,
     careOf: cleanCareOf,
     careOfRate: resolvedCareOfRate,
     notes,
     travelDocumentStatus,
     passengers,
-    lineItems,
+    lineItems: normalizedLineItems,
     activityLog: [
       {
         action: 'Booking created',
@@ -228,6 +242,19 @@ router.put('/:id', async (req, res) => {
   // Auto-adjust careOfRate when careOf is updated without explicit careOfRate
   if (req.body.careOf !== undefined && req.body.careOfRate === undefined) {
     booking.careOfRate = booking.careOf ? 25 : 0;
+  }
+
+  // Always auto-calculate serviceCharge = max(0, price - cost) (0 if Cancelled)
+  const isCancelled = booking.status === 'Cancelled';
+  booking.serviceCharge = isCancelled
+    ? 0
+    : Math.max(0, Number(booking.price || 0) - Number(booking.cost || 0));
+  if (Array.isArray(booking.lineItems) && booking.lineItems.length > 0) {
+    for (const item of booking.lineItems) {
+      item.serviceCharge = isCancelled
+        ? 0
+        : Math.max(0, Number(item.price || 0) - Number(item.cost || 0));
+    }
   }
 
   if (req.body.status === 'Cancelled' && prevStatus !== 'Cancelled') {
